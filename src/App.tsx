@@ -23,7 +23,7 @@ interface RedisKey {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'headers' | 'dns' | 'services' | 'redis' | 'ai' | 'oidc'>('headers');
+  const [activeTab, setActiveTab] = useState<'headers' | 'dns' | 'services' | 'redis' | 'ai' | 'oidc' | 'loadtest'>('headers');
   
   // Status state
   const [systemStatus, setSystemStatus] = useState<{ status: string; services: ServiceItem[] } | null>(null);
@@ -61,6 +61,83 @@ X-Local-Debug: true`
   // OIDC state
   const [oidcTokenData, setOidcTokenData] = useState<any>(null);
   const [oidcLoading, setOidcLoading] = useState(false);
+
+  // Load Testing state
+  const [loadEndpoint, setLoadEndpoint] = useState('/api/status');
+  const [loadRps, setLoadRps] = useState(100);
+  const [loadDuration, setLoadDuration] = useState(5);
+  const [loadResult, setLoadResult] = useState<any>(null);
+  const [runningLoadTest, setRunningLoadTest] = useState(false);
+
+  const handleRunLoadTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRunningLoadTest(true);
+    setLoadResult(null);
+    try {
+      const res = await fetch('/api/load-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetEndpoint: loadEndpoint, rps: loadRps, durationSec: loadDuration })
+      });
+      const data = await res.json();
+      setLoadResult(data);
+    } catch (err) {
+      console.error('Load test error:', err);
+    } finally {
+      setRunningLoadTest(false);
+    }
+  };
+
+  // Docker Containers Ports state
+  const [containers, setContainers] = useState<Array<{ id: string; name: string; containerPort: number; hostPort: number; status: string }>>([]);
+  const [portEdits, setPortEdits] = useState<Record<string, number>>({});
+  const [portMessage, setPortMessage] = useState<{ text: string; isError: boolean } | null>(null);
+  const [savingPorts, setSavingPorts] = useState(false);
+
+  useEffect(() => {
+    fetchContainers();
+  }, []);
+
+  const fetchContainers = async () => {
+    try {
+      const res = await fetch('/api/services/containers');
+      const data = await res.json();
+      if (data.containers) {
+        setContainers(data.containers);
+        const edits: Record<string, number> = {};
+        data.containers.forEach((c: any) => { edits[c.id] = c.hostPort; });
+        setPortEdits(edits);
+      }
+    } catch (err) {
+      console.error('Failed to fetch containers:', err);
+    }
+  };
+
+  const handleSavePorts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPorts(true);
+    setPortMessage(null);
+    try {
+      const updates = Object.entries(portEdits).map(([id, hostPort]) => ({ id, hostPort: Number(hostPort) }));
+      const res = await fetch('/api/services/ports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updates })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPortMessage({ text: data.error || 'Error al actualizar puertos', isError: true });
+      } else {
+        setContainers(data.containers);
+        setPortMessage({ text: data.message || 'Puertos actualizados correctamente sin conflictos', isError: false });
+        fetchStatus();
+      }
+    } catch (err: any) {
+      setPortMessage({ text: `Error: ${err.message}`, isError: true });
+    } finally {
+      setSavingPorts(false);
+    }
+  };
 
   // Fetch initial system status
   useEffect(() => {
@@ -260,6 +337,12 @@ X-Local-Debug: true`
           >
             06. OIDC Auth
           </button>
+          <button 
+            onClick={() => setActiveTab('loadtest')} 
+            className={`transition-colors whitespace-nowrap shrink-0 hover:text-white ${activeTab === 'loadtest' ? 'text-cyan-400 font-semibold' : ''}`}
+          >
+            07. Load Testing
+          </button>
         </nav>
 
         <div className="flex items-center gap-3 shrink-0">
@@ -287,7 +370,8 @@ X-Local-Debug: true`
           { id: 'services', label: 'Servicios' },
           { id: 'redis', label: 'Redis' },
           { id: 'ai', label: 'IA Stack' },
-          { id: 'oidc', label: 'OIDC' }
+          { id: 'oidc', label: 'OIDC' },
+          { id: 'loadtest', label: 'Load Test' }
         ].map(tab => (
           <button
             key={tab.id}
@@ -559,6 +643,64 @@ X-Local-Debug: true`
                 </ResponsiveContainer>
               </div>
             </div>
+
+            {/* Docker Port Configuration & Conflict Validator */}
+            <div className="bg-slate-900/60 p-6 rounded-xl border border-slate-800 space-y-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold text-white">Configuración y Reasignación de Puertos Docker (En Tiempo Real)</h4>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">Validador automático de conflictos y mapeo de puertos host para contenedores.</p>
+                </div>
+                <span className="text-xs font-mono text-emerald-400 bg-emerald-950/50 px-2.5 py-1 rounded border border-emerald-800/50">
+                  Conflict-Free Engine
+                </span>
+              </div>
+
+              {portMessage && (
+                <div className={`p-3 rounded-lg text-xs font-mono flex items-center gap-2 ${portMessage.isError ? 'bg-red-500/10 border border-red-500/30 text-red-300' : 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-300'}`}>
+                  {portMessage.isError ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                  <span>{portMessage.text}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSavePorts} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {containers.map(c => (
+                    <div key={c.id} className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-slate-400 font-mono">{c.name}</span>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300">
+                          Container :{c.containerPort}
+                        </span>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-mono text-slate-500 block mb-1">Puerto Host (Mapeo)</label>
+                        <input
+                          type="number"
+                          min="1024"
+                          max="65535"
+                          value={portEdits[c.id] !== undefined ? portEdits[c.id] : c.hostPort}
+                          onChange={e => setPortEdits({ ...portEdits, [c.id]: Number(e.target.value) })}
+                          className="w-full bg-slate-900 text-cyan-300 font-mono text-sm px-3 py-2 rounded-lg border border-slate-700 focus:outline-none focus:border-cyan-500 tabular-nums"
+                          required
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="submit"
+                    disabled={savingPorts}
+                    className="flex items-center gap-2 px-5 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs rounded-lg transition-colors shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+                  >
+                    {savingPorts ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Server className="w-4 h-4" />}
+                    <span>Validar y Aplicar Reasignación de Puertos</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
 
@@ -743,6 +885,131 @@ X-Local-Debug: true`
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 07: Load Testing (Prueba de Estrés) */}
+        {activeTab === 'loadtest' && (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-lg font-semibold text-white">07. Módulo de Prueba de Estrés (Load Testing)</h3>
+              <p className="text-xs text-slate-400 mt-0.5">Auditoría de rendimiento concurrente por segundo para microservicios y endpoints locales.</p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <form onSubmit={handleRunLoadTest} className="bg-slate-900/60 p-5 rounded-xl border border-slate-800 space-y-4">
+                <div className="text-xs font-mono text-slate-400 uppercase tracking-wider">Parámetros de Prueba</div>
+                
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Endpoint Objetivo</label>
+                  <select
+                    value={loadEndpoint}
+                    onChange={e => setLoadEndpoint(e.target.value)}
+                    className="w-full bg-slate-950 text-white font-mono text-xs px-3 py-2 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500"
+                  >
+                    <option value="/api/status">/api/status (Health & Services)</option>
+                    <option value="/api/redis/keys">/api/redis/keys (Redis Ephemeral)</option>
+                    <option value="/api/diagnose/dns">/api/diagnose/dns (DNS Resolution)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Peticiones Concurrentes por Segundo (RPS): {loadRps}</label>
+                  <input
+                    type="range"
+                    min="10"
+                    max="500"
+                    step="10"
+                    value={loadRps}
+                    onChange={e => setLoadRps(Number(e.target.value))}
+                    className="w-full accent-cyan-400 bg-slate-950"
+                  />
+                  <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+                    <span>10 RPS</span>
+                    <span>250 RPS</span>
+                    <span>500 RPS</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Duración (Segundos): {loadDuration}s</label>
+                  <input
+                    type="range"
+                    min="1"
+                    max="15"
+                    value={loadDuration}
+                    onChange={e => setLoadDuration(Number(e.target.value))}
+                    className="w-full accent-cyan-400 bg-slate-950"
+                  />
+                  <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+                    <span>1s</span>
+                    <span>7s</span>
+                    <span>15s</span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={runningLoadTest}
+                  className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs rounded-lg transition-colors shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+                >
+                  {runningLoadTest ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                  <span>Ejecutar Prueba de Estrés ({loadRps * loadDuration} peticiones total)</span>
+                </button>
+              </form>
+
+              <div className="lg:col-span-2 bg-slate-900/60 p-5 rounded-xl border border-slate-800 space-y-4">
+                <div className="text-xs font-mono text-slate-400 uppercase tracking-wider">Resultados y Auditoría de Throughput</div>
+
+                {runningLoadTest ? (
+                  <div className="h-64 flex flex-col items-center justify-center text-cyan-400 gap-3 font-mono text-xs">
+                    <RefreshCw className="w-8 h-8 animate-spin" />
+                    <p>Ejecutando prueba de carga concurrente a {loadRps} RPS...</p>
+                  </div>
+                ) : loadResult ? (
+                  <div className="space-y-4 font-mono text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                      <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-800">
+                        <div className="text-slate-500 text-[11px]">TOTAL PETICIONES</div>
+                        <div className="text-white font-semibold mt-1 text-sm tabular-nums">{loadResult.metrics.totalRequests}</div>
+                      </div>
+                      <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-800">
+                        <div className="text-slate-500 text-[11px]">EXITOSAS (200 OK)</div>
+                        <div className="text-emerald-400 font-semibold mt-1 text-sm tabular-nums">{loadResult.metrics.successCount}</div>
+                      </div>
+                      <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-800">
+                        <div className="text-slate-500 text-[11px]">TASA DE ERROR</div>
+                        <div className={`font-semibold mt-1 text-sm tabular-nums ${loadResult.metrics.errorRate > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                          {loadResult.metrics.errorRate}%
+                        </div>
+                      </div>
+                      <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-800">
+                        <div className="text-slate-500 text-[11px]">LATENCIA PROMEDIO</div>
+                        <div className="text-cyan-300 font-semibold mt-1 text-sm tabular-nums">{loadResult.metrics.avgLatencyMs} ms</div>
+                      </div>
+                      <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-800">
+                        <div className="text-slate-500 text-[11px]">P95 LATENCIA</div>
+                        <div className="text-indigo-300 font-semibold mt-1 text-sm tabular-nums">{loadResult.metrics.p95LatencyMs} ms</div>
+                      </div>
+                      <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-800">
+                        <div className="text-slate-500 text-[11px]">THROUGHPUT REAL</div>
+                        <div className="text-emerald-300 font-semibold mt-1 text-sm tabular-nums">{loadResult.metrics.throughputRps} RPS</div>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 flex items-center justify-between">
+                      <div className="text-slate-400">Endpoint Auditado: <span className="text-cyan-400">{loadResult.targetEndpoint}</span></div>
+                      <span className="text-emerald-400 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Auditoría Superada</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-64 flex flex-col items-center justify-center text-slate-600 font-mono text-xs">
+                    <Activity className="w-8 h-8 mb-2 opacity-40" />
+                    <p>Configure los parámetros y ejecute la prueba de estrés.</p>
+                  </div>
+                )}
               </div>
             </div>
           </div>

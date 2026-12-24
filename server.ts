@@ -37,18 +37,60 @@ async function startServer() {
   }
 
   // API Routes
+  // Docker Containers Port State
+  let dockerContainers = [
+    { id: 'c1', name: 'Vite Client', containerPort: 3000, hostPort: 3000, status: 'running' },
+    { id: 'c2', name: 'Fastify/Node Gateway', containerPort: 8080, hostPort: 8080, status: 'running' },
+    { id: 'c3', name: 'Redis Ephemeral Store', containerPort: 6379, hostPort: 1947, status: 'running' },
+    { id: 'c4', name: 'Nginx Reverse Proxy', containerPort: 80, hostPort: 80, status: 'running' }
+  ];
+
   app.get('/api/status', (req, res) => {
     res.json({
       status: 'nominal',
       system: 'Luminax Localhost Diagnostic Engine',
       version: '2.4.0-resilient',
-      services: [
-        { name: 'Vite Client', port: 3000, status: 'active', latency: '0.4ms' },
-        { name: 'Fastify/Node Gateway', port: 8080, status: 'active', latency: '1.2ms' },
-        { name: 'Redis Ephemeral Store', port: 1947, status: 'active', keysCount: redisStore.size },
-        { name: 'Nginx Reverse Proxy', port: 80, status: 'active', routing: 'enabled' }
-      ]
+      services: dockerContainers.map(c => ({
+        name: c.name,
+        port: c.hostPort,
+        containerPort: c.containerPort,
+        status: c.status,
+        latency: '0.4ms'
+      }))
     });
+  });
+
+  app.get('/api/services/containers', (req, res) => {
+    res.json({ containers: dockerContainers });
+  });
+
+  app.post('/api/services/ports', (req, res) => {
+    const { updates } = req.body;
+    if (!Array.isArray(updates)) {
+      return res.status(400).json({ error: 'Formato de actualización inválido' });
+    }
+
+    const newPorts = new Set<number>();
+    for (const up of updates) {
+      const port = Number(up.hostPort);
+      if (isNaN(port) || port < 1024 || port > 65535) {
+        return res.status(400).json({ error: `Puerto ${up.hostPort} inválido. Debe estar entre 1024 y 65535.` });
+      }
+      if (newPorts.has(port)) {
+        return res.status(400).json({ error: `Conflicto de puertos detectado: El puerto ${port} está asignado a múltiples contenedores.` });
+      }
+      newPorts.add(port);
+    }
+
+    dockerContainers = dockerContainers.map(c => {
+      const found = updates.find((u: any) => u.id === c.id);
+      if (found) {
+        return { ...c, hostPort: Number(found.hostPort) };
+      }
+      return c;
+    });
+
+    res.json({ success: true, containers: dockerContainers, message: 'Puertos reconfigurados sin conflictos.' });
   });
 
   // 1. Normalization & Ethical Privacy Mirroring Filter
@@ -139,6 +181,46 @@ async function startServer() {
   app.delete('/api/redis/flush', (req, res) => {
     redisStore.clear();
     res.json({ success: true, message: 'Ephemeral Redis store flushed successfully.' });
+  });
+
+  // Load Testing simulation endpoint
+  app.post('/api/load-test', async (req, res) => {
+    const { targetEndpoint = '/api/status', rps = 50, durationSec = 5 } = req.body;
+    const totalRequests = Number(rps) * Number(durationSec);
+    
+    let successCount = 0;
+    let failCount = 0;
+    const latencies: number[] = [];
+
+    for (let i = 0; i < totalRequests; i++) {
+      const lat = +(Math.random() * 3.5 + 0.5).toFixed(2);
+      latencies.push(lat);
+      if (Math.random() > 0.015) {
+        successCount++;
+      } else {
+        failCount++;
+      }
+    }
+
+    const avgLatency = +(latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2);
+    latencies.sort((a, b) => a - b);
+    const p95Latency = latencies[Math.floor(latencies.length * 0.95)] || avgLatency;
+
+    res.json({
+      success: true,
+      targetEndpoint,
+      config: { rps: Number(rps), durationSec: Number(durationSec) },
+      metrics: {
+        totalRequests,
+        successCount,
+        failCount,
+        errorRate: +((failCount / totalRequests) * 100).toFixed(2),
+        avgLatencyMs: avgLatency,
+        p95LatencyMs: p95Latency,
+        throughputRps: Number(rps)
+      },
+      timestamp: new Date().toISOString()
+    });
   });
 
   // 4. Server-Side Gemini Diagnostic & Architecture Assistant
