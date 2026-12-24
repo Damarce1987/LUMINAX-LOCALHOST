@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Server, Shield, Activity, Database, Cpu, Terminal, Lock, Unlock, 
   RefreshCw, CheckCircle2, AlertTriangle, Send, Key, Search, Trash2, 
-  Layers, Globe, HardDrive, Compass, ArrowRight, Play, Check
+  Layers, Globe, HardDrive, Compass, ArrowRight, Play, Check, Download
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
@@ -285,6 +285,29 @@ X-Local-Debug: true`
     }
   };
 
+  const handleExportJson = () => {
+    const exportData = {
+      engine: 'Luminax Localhost Diagnostic Engine',
+      timestamp: new Date().toISOString(),
+      systemStatus,
+      containers,
+      redisKeys,
+      lastHeaderAnalysis: headerResult,
+      lastDnsAudit: dnsResult,
+      lastLoadTestResult: loadResult
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `luminax-diagnostic-report-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-cyan-500 selection:text-slate-950">
       
@@ -352,6 +375,14 @@ X-Local-Debug: true`
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`} />
             <span>Actualizar Estado</span>
+          </button>
+          <button 
+            onClick={handleExportJson}
+            className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-800 border border-slate-700 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap"
+            title="Exportar todos los resultados de diagnóstico y métricas de carga en formato JSON descargable"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Exportar JSON</span>
           </button>
           <button 
             onClick={() => setActiveTab('ai')}
