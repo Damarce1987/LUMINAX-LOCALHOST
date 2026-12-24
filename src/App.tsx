@@ -4,6 +4,7 @@ import {
   RefreshCw, CheckCircle2, AlertTriangle, Send, Key, Search, Trash2, 
   Layers, Globe, HardDrive, Compass, ArrowRight, Play, Check
 } from 'lucide-react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 interface ServiceItem {
   name: string;
@@ -519,6 +520,44 @@ X-Local-Debug: true`
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* Recharts Latency History Chart */}
+            <div className="bg-slate-900/60 p-6 rounded-xl border border-slate-800 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold text-white">Historial de Latencia de Microservicios en el Tiempo</h4>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">Métricas de respuesta en milisegundos (ms) a través del gateway Nginx.</p>
+                </div>
+                <span className="text-xs font-mono text-cyan-400 bg-cyan-950/50 px-2.5 py-1 rounded border border-cyan-800/50">
+                  Live Telemetry
+                </span>
+              </div>
+              <div className="h-[300px] w-full pt-4">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={[
+                    { time: '10:00', 'Vite (:3000)': 0.4, 'Gateway (:8080)': 1.2, 'Redis (:1947)': 0.2 },
+                    { time: '10:05', 'Vite (:3000)': 0.6, 'Gateway (:8080)': 1.5, 'Redis (:1947)': 0.3 },
+                    { time: '10:10', 'Vite (:3000)': 0.5, 'Gateway (:8080)': 1.1, 'Redis (:1947)': 0.2 },
+                    { time: '10:15', 'Vite (:3000)': 0.8, 'Gateway (:8080)': 1.8, 'Redis (:1947)': 0.4 },
+                    { time: '10:20', 'Vite (:3000)': 0.4, 'Gateway (:8080)': 1.3, 'Redis (:1947)': 0.2 },
+                    { time: '10:25', 'Vite (:3000)': 0.5, 'Gateway (:8080)': 1.2, 'Redis (:1947)': 0.3 },
+                    { time: '10:30', 'Vite (:3000)': 0.45, 'Gateway (:8080)': 1.15, 'Redis (:1947)': 0.25 },
+                  ]}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="time" stroke="#64748b" fontSize={11} tickLine={false} />
+                    <YAxis stroke="#64748b" fontSize={11} tickLine={false} unit="ms" />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', fontSize: '12px' }}
+                      itemStyle={{ color: '#e2e8f0' }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
+                    <Line type="monotone" dataKey="Vite (:3000)" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 6 }} />
+                    <Line type="monotone" dataKey="Gateway (:8080)" stroke="#6366f1" strokeWidth={2} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="Redis (:1947)" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           </div>
         )}
